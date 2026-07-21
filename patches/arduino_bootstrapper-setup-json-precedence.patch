@@ -1,0 +1,71 @@
+diff --git a/src/BootstrapManager.cpp b/src/BootstrapManager.cpp
+index 23b826c..300fcd5 100644
+--- a/src/BootstrapManager.cpp
++++ b/src/BootstrapManager.cpp
+@@ -505,6 +505,7 @@ String BootstrapManager::readValueFromFile(const String &filenameToUse, const St
+ 
+ // check if wifi is correctly configured
+ bool BootstrapManager::isWifiConfigured() {
++    bool configured = false;
+     if (WifiManager::isWifiConfigured()) {
+         deviceName = DEVICE_NAME;
+         microcontrollerIP = IP_MICROCONTROLLER;
+@@ -516,34 +517,33 @@ bool BootstrapManager::isWifiConfigured() {
+         mqttuser = MQTT_USERNAME;
+         mqttpass = MQTT_PASSWORD;
+         additionalParam = PARAM_ADDITIONAL;
+-        return true;
+-    } else {
+-        JsonDocument mydoc = readLittleFS(F("setup.json"));
+-        if (mydoc[F("qsid")].is<JsonVariant>()) {
+-            Serial.println(F("Storage OK, restoring WiFi and MQTT config."));
+-            microcontrollerIP = Helpers::getValue(mydoc["microcontrollerIP"]);
+-            qsid = Helpers::getValue(mydoc[F("qsid")]);
+-            qpass = Helpers::getValue(mydoc[F("qpass")]);
+-            OTApass = Helpers::getValue(mydoc[F("OTApass")]);
+-            if (OTApass.isEmpty()) {
+-              OTApass = OTAPASSWORD;
+-            }
+-            mqttIP = Helpers::getValue(mydoc[F("mqttIP")]);
+-            mqttPort = Helpers::getValue(mydoc[F("mqttPort")]);
+-            mqttuser = Helpers::getValue(mydoc[F("mqttuser")]);
+-            mqttpass = Helpers::getValue(mydoc[F("mqttpass")]);
+-            additionalParam = Helpers::getValue(mydoc[F("additionalParam")]);
+-            deviceName = Helpers::getValue(mydoc[F("deviceName")]);
+-            ethd = mydoc[F("ethd")].as<int8_t>();
++        configured = true;
++    }
++    JsonDocument mydoc = readLittleFS(F("setup.json"));
++    if (mydoc[F("qsid")].is<JsonVariant>()) {
++        Serial.println(F("Storage OK, restoring WiFi and MQTT config."));
++        microcontrollerIP = Helpers::getValue(mydoc["microcontrollerIP"]);
++        qsid = Helpers::getValue(mydoc[F("qsid")]);
++        qpass = Helpers::getValue(mydoc[F("qpass")]);
++        OTApass = Helpers::getValue(mydoc[F("OTApass")]);
++        if (OTApass.isEmpty()) {
++          OTApass = OTAPASSWORD;
++        }
++        mqttIP = Helpers::getValue(mydoc[F("mqttIP")]);
++        mqttPort = Helpers::getValue(mydoc[F("mqttPort")]);
++        mqttuser = Helpers::getValue(mydoc[F("mqttuser")]);
++        mqttpass = Helpers::getValue(mydoc[F("mqttpass")]);
++        additionalParam = Helpers::getValue(mydoc[F("additionalParam")]);
++        deviceName = Helpers::getValue(mydoc[F("deviceName")]);
++        ethd = mydoc[F("ethd")].as<int8_t>();
+ #if defined(ESP8266)
+-            ethd = -1;
++        ethd = -1;
+ #endif
+-            return true;
+-        } else {
+-            Serial.println(F("No setup file"));
+-        }
++        configured = true;
++    } else if (!configured) {
++        Serial.println(F("No setup file"));
+     }
+-    return false;
++    return configured;
+ }
+ 
+ // if no ssid available, launch web server to get config params via browser
