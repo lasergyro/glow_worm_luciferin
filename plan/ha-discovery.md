@@ -68,9 +68,9 @@ light that was ON comes back ON rather than staying dark.
 Timings are driven by `secondsBeforeReset` (180 s), so the indicator engages
 roughly 3 minutes into an outage.
 
-> **Not verified on hardware.** The code builds, but the fix has not been
-> confirmed on the device because OTA flashing is currently failing — see
-> [troubleshooting.md](troubleshooting.md).
+Verified on hardware from 5.23.12: the device publishes retained `online` to
+its availability topic, and the discovery payload carries `availability_topic`,
+`payload_available` and `payload_not_available`.
 
 ## Verifying, once flashed
 

@@ -1,96 +1,111 @@
 # Troubleshooting
 
-## Firmware will not update — flash writes do not stick
+## Firmware will not update — flash writes silently do nothing
 
-**Status: open, root cause identified as hardware.** Affects both OTA and USB.
-The device still runs and works; it simply cannot be updated.
+**Status: solved.** Root cause was **flash write protection**, not failing
+hardware. Affected both OTA and USB for a long time.
 
-### Diagnosis
+### Symptoms
 
-Writes to the app region are **not taking effect**. The flash retains its
-previous contents, so the device keeps booting the old firmware no matter how
-it is flashed.
+- `flash_ota.sh` and `flash_usb.sh` both exit 0, device keeps the old firmware.
+- USB flashing ends in `A fatal error occurred: MD5 of file does not match data in flash!`
+- Serial during OTA: `Starting` → `Progress: 100%` → reboot, with **no `End`
+  and no `Error[...]`**.
+- esptool reports `Erase completed successfully in 0.0 seconds` for a ~1.2 MB
+  region, which is not physically possible.
 
-Evidence, in the order it was established:
+### Root cause
 
-| Step | Result |
-|------|--------|
-| OTA via `flash_ota.sh` | Exit 0, device unchanged |
-| Serial during OTA | `Starting` → `Progress: 100%` → reboot, with **no `End` and no `Error[...]`** |
-| USB via `flash_usb.sh` @460800 | Bootloader/partitions/boot_app0 verify OK; app region `MD5 of file does not match data in flash` |
-| USB @115200 | Identical failure, **identical** `Flash md5` — deterministic, so not transfer corruption |
-| Full factory image at `0x0`, 75 s write | Same MD5 mismatch |
-| Boot after factory write | Still reports the **old** version |
-
-The tell is in the erase step:
+The flash status register read `0x5200`, i.e. SR1 = `0x00`, SR2 = `0x52`:
 
 ```
-Flash will be erased from 0x00010000 to 0x00131fff...
-Erasing flash...
-Took 0.01s to erase flash block.
+SR2 = 0x52 = 0b0101_0010
+                ^        bit 6 = CMP (Complement Protect) = 1
+                     ^   bit 1 = QE  (Quad Enable)        = 1
+                  ^      bit 4 = LB2                      = 1
 ```
 
-0.01 s to erase ~1.2 MB is not physically possible. **The erase is a no-op.**
-NOR flash can only clear bits on erase, so if erase does nothing, subsequent
-writes cannot take, and the old image survives — exactly what is observed.
+`CMP = 1` **inverts** the meaning of the BP bits. With `BP[2:0] = 000` — which
+normally means "protect nothing" — the complement is **protect the entire
+chip**. So every erase and write was accepted, reported success, and did
+nothing. NOR flash can only clear bits during erase, so with erase blocked the
+old image survived every flash attempt.
 
-This also explains the OTA behaviour: the transfer completes and reaches 100%,
-then `Update.end()` cannot finalise, the device resets before `onEnd` runs, and
-the boot partition never switches.
+This also explains the OTA behaviour: the transfer really did complete and
+reach 100%, then `Update.end()` could not finalise, the device reset before
+`onEnd` ran, and the boot partition never switched.
+
+### Fix
+
+Clear the CMP bit (`0x5200` → `0x1200`):
+
+```bash
+esptool.py --port <port> --baud 115200 --chip esp32 write_flash_status --bytes 2 0x1200
+```
+
+`0x1200` keeps QE and LB2 as they were and leaves both SRP bits clear; only CMP
+changes.
+
+Verify it took, then confirm erase actually works by erasing a 4 KB block of
+the **inactive** OTA slot (`app1` at `0x1D2000` — safe, the device boots from
+`app0`) and reading it back:
+
+```bash
+esptool.py … read_flash_status --bytes 2                 # expect 0x1200
+esptool.py … erase_region 0x1D2000 0x1000
+esptool.py … read_flash 0x1D2000 0x1000 /tmp/after.bin   # expect all 0xFF
+```
+
+A working erase takes real time (~0.1 s for 4 KB) and leaves the region blank.
+A blocked one returns in 0.0 s and leaves the data untouched.
+
+With protection lifted, both USB (`Hash of data verified.`) and OTA succeed.
+
+### Volatile vs non-volatile
+
+`write_flash_status` defaults to a **volatile** write, which reverts on
+power-cycle — a CPU reset does not clear it, so it survives normal reboots and
+flashing, but not unplugging the device.
+
+Add `--non-volatile` to make it permanent. Do that deliberately: a wrong value
+written non-volatilely can set the SRP bits and hard-lock the register.
+
+> If flashing suddenly starts silently failing again after the device has been
+> unplugged, re-read the status register first — CMP has probably come back.
+
+### Ruled out along the way
+
+| Suspect | Finding |
+|---------|---------|
+| Failing flash chip | No — chip is fine, it was protected |
+| Partition layout | Fine — `ota_0`/`ota_1` 1800K each plus 300K spiffs in 4 MB |
+| Image too large | No — ~1.19 MB into an 1800K slot |
+| Missing `Success` from espota | Red herring — logged at `logging.info`, suppressed without `-d` |
+| Transfer corruption / baud | No — identical `Flash md5` at 460800 and 115200 |
+| esptool version | No — 4.5.1, 4.9.0 and 5.2.0 all behaved identically |
+| Wrong device targeted | No — MAC and ARP confirm one device at the expected IP |
+| Stale bootloader/partition table | No — rewriting all of it at `0x0` changed nothing |
 
 ### Hardware
 
 ```
 Chip type:    ESP32-D0WDQ6-V3 (revision v3.0)
-MAC:          (see plan/local.md)
 Manufacturer: 68        <- Boya Microelectronics
 Device:       4016
 Flash size:   4MB
 ```
 
-Flash manufacturer `0x68` is Boya, a low-cost vendor found on clone ESP32
-modules and known for esptool/ESP-IDF erase and compatibility problems. That
-matches this device's long-standing history of flashing trouble.
+### Always verify a flash landed
 
-### Ruled out
-
-| Suspect | Finding |
-|---------|---------|
-| Partition layout | Fine — `ota_0`/`ota_1` 1800K each plus 300K spiffs, inside 4 MB |
-| Image too large | No — ~1.19 MB into an 1800K slot |
-| Missing `Success` from espota | Red herring — logged at `logging.info`, suppressed without `-d` |
-| Transfer corruption / baud | No — identical `Flash md5` at 460800 and 115200 |
-| Wrong device targeted | No — MAC and ARP confirm a single device at the expected IP |
-| Stale bootloader/partition table | No — rewriting all of it at `0x0` changed nothing |
-
-### Options, in increasing risk
-
-1. **Full chip erase, then flash.** `esptool erase-flash` uses a whole-chip
-   erase opcode rather than the per-sector path that is failing. It may
-   succeed where region erase does not.
-
-   > **Risk:** if the chip erases but still will not accept writes, the device
-   > is left with no bootable image — genuinely bricked, where today it still
-   > works. It also wipes LittleFS, losing `setup.json`: the MQTT topic root
-   > and device name reset to defaults, which changes the Home Assistant
-   > entity. Record the values from `plan/local.md` first.
-
-2. **Try a different esptool.** Boya erase handling has changed across
-   versions; the installed one is v5.2.0. An older 4.x is worth a try.
-
-3. **Replace the module.** For a device whose flash no longer erases, this is
-   the reliable fix. The firmware and this repo are not at fault.
-
-### Do not
-
-Do not assume a flash succeeded because the tool exited 0. Always confirm:
+Tool exit codes lie here. Check the running version directly:
 
 ```bash
-curl -s http://<device-ip>/prefs      # check VERSION changed
+curl -s http://<device-ip>/prefs
 ```
 
-Build with the version incremented (delete `.version_no_increment`) so the
-reported `VERSION` is a real signal.
+Delete `.version_no_increment` before building so the version actually
+increments and the check means something — otherwise you can "confirm" a flash
+that never happened.
 
 ## macOS UF2 quirk
 

@@ -39,9 +39,9 @@ the framework version, so the script globs for it. Reads the OTA password from
 `IP` has no default: an unset `IP` fails immediately rather than flashing
 whatever happens to sit at a stale address.
 
-**OTA is currently not landing on this device** — it reports success but the
-old firmware keeps running. See [troubleshooting.md](troubleshooting.md#ota-reports-success-but-firmware-does-not-change)
-before trusting an OTA flash.
+If a flash silently does nothing — tool exits 0, device keeps the old firmware
+— the flash write-protection bit has probably come back. See
+[troubleshooting.md](troubleshooting.md#firmware-will-not-update--flash-writes-silently-do-nothing).
 
 ## Verifying a flash actually landed
 
