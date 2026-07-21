@@ -169,7 +169,9 @@ void NetManager::manageDisconnections() {
   }
   if (millis() - disconnectionTime > (secondsBeforeReset * 2)) {
     disconnectionTime = millis();
-    ledManager.stateOn = true;
+    // Do NOT force stateOn here: the strip is blanked below, but the logical
+    // state must keep tracking what the user asked for, otherwise the retained
+    // state topic reports ON for a strip that is dark.
     effect = Effect::solid;
     String ap = bootstrapManager.readValueFromFile(AP_FILENAME, AP_PARAM);
     if ((ap.isEmpty() || ap == ERROR) || (!ap.isEmpty() && ap != ERROR && ap.toInt() != 0)) {
@@ -182,7 +184,7 @@ void NetManager::manageDisconnections() {
   } else if ((millis() - disconnectionTime > secondsBeforeReset) && disconnectionResetEnable) {
     resetLedStatus = true;
     disconnectionResetEnable = false;
-    ledManager.stateOn = true;
+    // Same as above: leave stateOn alone so the reported state stays truthful.
     effect = Effect::solid;
     String ap = bootstrapManager.readValueFromFile(AP_FILENAME, AP_PARAM);
     if ((ap.isEmpty() || ap == ERROR) || (!ap.isEmpty() && ap != ERROR && ap.toInt() != 10)) {
@@ -190,8 +192,12 @@ void NetManager::manageDisconnections() {
       asDoc[AP_PARAM] = 10;
       BootstrapManager::writeToLittleFS(asDoc, AP_FILENAME);
     }
+    // Signal the lost connection on the built-in LED only. Upstream also turned
+    // the whole strip red, which reads as "the light switched itself on" from
+    // the other side of the room; blank it instead. NetManager::setColor() puts
+    // the strip back to the user's real state once we reconnect.
     LedManager::manageBuiltInLed(255, 0, 0);
-    LedManager::setColorLoop(255, 0, 0);
+    LedManager::setColorLoop(0, 0, 0);
   }
 }
 
@@ -218,6 +224,9 @@ static void publishHaDiscovery() {
   payload += netManager.lightStateTopic;
   payload += F("\",\"command_topic\":\"");
   payload += netManager.lightSetTopic;
+  payload += F("\",\"availability_topic\":\"");
+  payload += netManager.availabilityTopic;
+  payload += F("\",\"payload_available\":\"online\",\"payload_not_available\":\"offline");
   payload += F("\",\"brightness\":true,\"supported_color_modes\":[\"rgb\"],\"optimistic\":false,\"retain\":false,\"device\":{\"identifiers\":[\"");
   payload += MAC;
   payload += F("\"],\"name\":\"");
@@ -243,6 +252,11 @@ void NetManager::manageQueueSubscription() {
   BootstrapManager::subscribe(netManager.streamTopic.c_str(), 0);
   BootstrapManager::subscribe(netManager.unsubscribeTopic.c_str());
   publishHaDiscovery();
+  // Counterpart to the last will registered in setup(): mark ourselves online
+  // now that the connection is up.
+  if (mqttIP.length() > 0) {
+    BootstrapManager::publish(netManager.availabilityTopic.c_str(), "online", true);
+  }
   apFileRead = false;
 }
 
@@ -271,6 +285,7 @@ void NetManager::swapTopicReplace(const String &customtopic) {
   netManager.updateStateTopic.replace(netManager.BASE_TOPIC, customtopic);
   netManager.updateResultStateTopic.replace(netManager.BASE_TOPIC, customtopic);
   netManager.lightSetTopic.replace(netManager.BASE_TOPIC, customtopic);
+  netManager.availabilityTopic.replace(netManager.BASE_TOPIC, customtopic);
   netManager.baseStreamTopic.replace(netManager.BASE_TOPIC, customtopic);
   netManager.streamTopic.replace(netManager.BASE_TOPIC, customtopic);
   netManager.unsubscribeTopic.replace(netManager.BASE_TOPIC, customtopic);

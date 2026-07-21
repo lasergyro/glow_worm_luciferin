@@ -1,0 +1,96 @@
+# Home Assistant auto-discovery
+
+Lets the device appear in Home Assistant as an RGB MQTT light on its own,
+without the Firefly Luciferin companion app publishing the config for it.
+
+Implemented in [`src/NetManager.cpp`](../src/NetManager.cpp) as a static
+`publishHaDiscovery()`, called from `manageQueueSubscription()` (every MQTT
+connect) and `executeMqttSwap()` (when the topic root changes).
+
+## Discovery payload
+
+Retained JSON published to:
+
+```
+homeassistant/light/glowworm_<MAC-without-colons>/config
+```
+
+Retained so HA picks it up after a restart; the broker keeps only the latest
+value, so republishing on every reconnect is harmless.
+
+Key fields:
+
+| Field | Value |
+|-------|-------|
+| `schema` | `json` |
+| `state_topic` | `lightStateTopic` |
+| `command_topic` | `lightSetTopic` |
+| `availability_topic` | `availabilityTopic` |
+| `supported_color_modes` | `["rgb"]` |
+| `brightness` | `true` |
+| `device.identifiers` | the MAC |
+
+The firmware's existing `lightStateTopic` / `lightSetTopic` already match HA's
+JSON light schema (`state`, `color:{r,g,b}`, `brightness`,
+`color_mode:"rgb"`), so no translation layer is needed.
+
+## Availability
+
+`availabilityTopic` (`lights/<topic-root>/status`) is registered as the MQTT
+**last will** in `setup()`, before `bootstrapSetup()` connects — at that point
+topics have already been swapped to `topicInUse`, so the will carries the right
+topic. The will is retained with payload `offline`; on a successful connect
+`manageQueueSubscription()` publishes a retained `online`.
+
+The effect is that an unclean drop — power cut, broker restart, WiFi loss —
+leaves a retained `offline` behind, so HA shows the device as **unavailable**
+rather than holding a stale last-known state.
+
+Upstream never calls `setMQTTWill()` at all, even though `BootstrapManager`
+exposes it; the will defaults to topic `"0"`, payload `"0"`.
+
+## Disconnection behaviour
+
+Upstream's `NetManager::manageDisconnections()` reacted to a prolonged
+WiFi/MQTT outage by forcing `ledManager.stateOn = true` and driving the whole
+strip red as a visual alarm. Two consequences, both fixed here:
+
+- The red strip reads as "the light turned itself on" from across the room.
+- Forcing `stateOn` made the retained state topic report `ON` for a strip that
+  was actually dark, and the recovery path in `GlowWormLuciferin.cpp` — which
+  only blanks the strip when `!stateOn` — could then never correct it.
+
+Now: `stateOn` is left alone so the reported state stays truthful, the strip is
+blanked instead of reddened, and the built-in LED alone signals the fault. On
+reconnect, `NetManager::setColor()` re-applies the user's real state, so a
+light that was ON comes back ON rather than staying dark.
+
+Timings are driven by `secondsBeforeReset` (180 s), so the indicator engages
+roughly 3 minutes into an outage.
+
+> **Not verified on hardware.** The code builds, but the fix has not been
+> confirmed on the device because OTA flashing is currently failing — see
+> [troubleshooting.md](troubleshooting.md).
+
+## Verifying, once flashed
+
+```bash
+# discovery payload
+mosquitto_sub -h <broker> -u <user> -P <pass> -t 'homeassistant/light/+/config'
+
+# availability
+mosquitto_sub -h <broker> -u <user> -P <pass> -t 'lights/<topic-root>/status'
+
+# drive the light
+mosquitto_pub -h <broker> -u <user> -P <pass> \
+  -t 'lights/<topic-root>/set' \
+  -m '{"state":"ON","color":{"r":0,"g":255,"b":0},"brightness":80}'
+```
+
+State echoes back on `lights/<topic-root>`.
+
+## Upstreaming
+
+This lives directly in `src/NetManager.cpp`, not as a submodule patch, so an
+upstream merge can conflict with it — see [upstream.md](upstream.md). To offer
+it to Davide, extract it to a patch first.

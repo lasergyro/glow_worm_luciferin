@@ -5,7 +5,7 @@
 secrets.ini
 secrets.ini.bak
 .env
-ongoing.md
+plan/local.md
 .DS_Store
 .version_no_increment
 .version_no_increment_update_date

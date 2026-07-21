@@ -121,6 +121,11 @@ void setup() {
   Serial.print(F("\nMQTT topic in use="));
   Serial.println(netManager.topicInUse);
 
+  // Register the last will before connecting, so an unclean drop (power cut,
+  // broker restart) leaves a retained "offline" behind for Home Assistant.
+  // Topics are already swapped to topicInUse at this point.
+  BootstrapManager::setMQTTWill(netManager.availabilityTopic.c_str(), "offline", 1, true, true);
+
   // Bootsrap setup() with Wifi and MQTT functions
   blockingMqtt = false;
   bootstrapManager.bootstrapSetup(NetManager::manageDisconnections, NetManager::manageHardwareButton,
@@ -772,9 +777,10 @@ void loop() {
   if ((builtInLedStatus || resetLedStatus) && wifiReconnectAttemp == 0 && mqttReconnectAttemp == 0) {
     builtInLedStatus = false;
     resetLedStatus = false;
-    if (!ledManager.stateOn) {
-      LedManager::setColorNoSolid(0, 0, 0);
-    }
+    // Reconnected: re-apply the state the user actually asked for. The
+    // disconnection handler blanks the strip without touching stateOn, so
+    // without this an ON light would stay dark after the broker comes back.
+    NetManager::setColor();
     disconnectionTime = currentMillisMainLoop;
     LedManager::manageBuiltInLed(0, 0, 0);
   }

@@ -54,6 +54,9 @@ public:
     String updateStateTopic = "lights/glowwormluciferin/update";
     String updateResultStateTopic = "lights/glowwormluciferin/update/result";
     String lightSetTopic = "lights/glowwormluciferin/set";
+    // Retained availability topic, also registered as the MQTT last will so the
+    // broker flags the device offline when it drops without a clean disconnect.
+    String availabilityTopic = "lights/glowwormluciferin/status";
     String effectToGw = "lights/glowwormluciferin/effectToGw";
     String effectToFw = "lights/glowwormluciferin/effectToFf";
     String baseStreamTopic = "lights/glowwormluciferin/set/stream";
