@@ -67,11 +67,24 @@ With protection lifted, both USB (`Hash of data verified.`) and OTA succeed.
 power-cycle — a CPU reset does not clear it, so it survives normal reboots and
 flashing, but not unplugging the device.
 
-Add `--non-volatile` to make it permanent. Do that deliberately: a wrong value
-written non-volatilely can set the SRP bits and hard-lock the register.
+This device has since had the value written **non-volatile**, so it should
+persist across power loss:
 
-> If flashing suddenly starts silently failing again after the device has been
+```bash
+esptool.py … write_flash_status --bytes 2 --non-volatile 0x1200
+```
+
+Do that deliberately: a wrong value written non-volatilely can set the SRP bits
+and hard-lock the register.
+
+Reading the register straight after a non-volatile write proves nothing if the
+volatile value already matched — both paths return the same thing. Only a real
+power-cycle distinguishes them, so confirm after the next unplug.
+
+> If flashing ever starts silently failing again after the device has been
 > unplugged, re-read the status register first — CMP has probably come back.
+> Re-applying the volatile one-liner is enough to get flashing working for that
+> session.
 
 ### Ruled out along the way
 
