@@ -12,3 +12,7 @@ plan/local.md
 cmake-build-*
 CMakeLists.txt
 CMakeListsPrivate.txt
+
+# pixi environments
+.pixi/*
+!.pixi/config.toml
