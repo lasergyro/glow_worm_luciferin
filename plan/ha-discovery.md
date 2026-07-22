@@ -3,9 +3,18 @@
 Lets the device appear in Home Assistant as an RGB MQTT light on its own,
 without the Firefly Luciferin companion app publishing the config for it.
 
-Implemented in [`src/NetManager.cpp`](../src/NetManager.cpp) as a static
-`publishHaDiscovery()`, called from `manageQueueSubscription()` (every MQTT
-connect) and `executeMqttSwap()` (when the topic root changes).
+Implemented in [`src/HaDiscovery.cpp`](../src/HaDiscovery.cpp) /
+[`include/HaDiscovery.h`](../include/HaDiscovery.h) — a fork-local module with
+no upstream counterpart. It is a separate translation unit on purpose: upstream
+rewrites `NetManager.cpp` heavily, and keeping the payload out of that file
+reduces each merge to four one-line call sites.
+
+| Function | Called from |
+|----------|-------------|
+| `haRegisterWill()` | `setup()` in `GlowWormLuciferin.cpp`, before `bootstrapSetup()` |
+| `haSwapTopic()` | `NetManager::swapTopicReplace()` |
+| `haOnConnect()` | `NetManager::manageQueueSubscription()` — every MQTT connect |
+| `haPublishDiscovery()` | `NetManager::executeMqttSwap()` — topic root changed |
 
 ## Discovery payload
 
@@ -25,7 +34,7 @@ Key fields:
 | `schema` | `json` |
 | `state_topic` | `lightStateTopic` |
 | `command_topic` | `lightSetTopic` |
-| `availability_topic` | `availabilityTopic` |
+| `availability_topic` | `haAvailabilityTopic` |
 | `supported_color_modes` | `["rgb"]` |
 | `brightness` | `true` |
 | `device.identifiers` | the MAC |
@@ -36,11 +45,11 @@ JSON light schema (`state`, `color:{r,g,b}`, `brightness`,
 
 ## Availability
 
-`availabilityTopic` (`lights/<topic-root>/status`) is registered as the MQTT
+`haAvailabilityTopic` (`lights/<topic-root>/status`) is registered as the MQTT
 **last will** in `setup()`, before `bootstrapSetup()` connects — at that point
 topics have already been swapped to `topicInUse`, so the will carries the right
 topic. The will is retained with payload `offline`; on a successful connect
-`manageQueueSubscription()` publishes a retained `online`.
+`haOnConnect()` publishes a retained `online`.
 
 The effect is that an unclean drop — power cut, broker restart, WiFi loss —
 leaves a retained `offline` behind, so HA shows the device as **unavailable**
@@ -63,7 +72,8 @@ strip red as a visual alarm. Two consequences, both fixed here:
 Now: `stateOn` is left alone so the reported state stays truthful, the strip is
 blanked instead of reddened, and the built-in LED alone signals the fault. On
 reconnect, `NetManager::setColor()` re-applies the user's real state, so a
-light that was ON comes back ON rather than staying dark.
+light that was ON comes back ON rather than staying dark. `setColor()` is
+MQTT-only, so the LIGHT target keeps upstream's blank-if-off recovery.
 
 Timings are driven by `secondsBeforeReset` (180 s), so the indicator engages
 roughly 3 minutes into an outage.
@@ -91,6 +101,7 @@ State echoes back on `lights/<topic-root>`.
 
 ## Upstreaming
 
-This lives directly in `src/NetManager.cpp`, not as a submodule patch, so an
-upstream merge can conflict with it — see [upstream.md](upstream.md). To offer
-it to Davide, extract it to a patch first.
+`HaDiscovery.{h,cpp}` are new files, so they never conflict. What can conflict
+is the handful of call sites in `NetManager.cpp` / `GlowWormLuciferin.cpp` and
+the disconnection-behaviour edits, which are in-place changes to upstream code
+— see [upstream.md](upstream.md).
