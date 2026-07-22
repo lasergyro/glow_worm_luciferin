@@ -1,8 +1,8 @@
 diff --git a/src/BootstrapManager.cpp b/src/BootstrapManager.cpp
-index 23b826c..300fcd5 100644
+index a3d6cb5..126385e 100644
 --- a/src/BootstrapManager.cpp
 +++ b/src/BootstrapManager.cpp
-@@ -505,6 +505,7 @@ String BootstrapManager::readValueFromFile(const String &filenameToUse, const St
+@@ -515,6 +515,7 @@ String BootstrapManager::readValueFromFile(const String &filenameToUse, const St
  
  // check if wifi is correctly configured
  bool BootstrapManager::isWifiConfigured() {
@@ -10,7 +10,7 @@ index 23b826c..300fcd5 100644
      if (WifiManager::isWifiConfigured()) {
          deviceName = DEVICE_NAME;
          microcontrollerIP = IP_MICROCONTROLLER;
-@@ -516,34 +517,33 @@ bool BootstrapManager::isWifiConfigured() {
+@@ -526,42 +527,41 @@ bool BootstrapManager::isWifiConfigured() {
          mqttuser = MQTT_USERNAME;
          mqttpass = MQTT_PASSWORD;
          additionalParam = PARAM_ADDITIONAL;
@@ -52,6 +52,20 @@ index 23b826c..300fcd5 100644
 +        additionalParam = Helpers::getValue(mydoc[F("additionalParam")]);
 +        deviceName = Helpers::getValue(mydoc[F("deviceName")]);
 +        ethd = mydoc[F("ethd")].as<int8_t>();
+ #if defined(ARDUINO_ARCH_ESP32)
+-            if (ethd == spiStartIdx) {
+-              mosi = mydoc[F("mosi")].as<int8_t>();
+-              miso = mydoc[F("miso")].as<int8_t>();
+-              sclk = mydoc[F("sclk")].as<int8_t>();
+-              cs = mydoc[F("cs")].as<int8_t>();
+-            }
++        if (ethd == spiStartIdx) {
++          mosi = mydoc[F("mosi")].as<int8_t>();
++          miso = mydoc[F("miso")].as<int8_t>();
++          sclk = mydoc[F("sclk")].as<int8_t>();
++          cs = mydoc[F("cs")].as<int8_t>();
++        }
+ #endif
  #if defined(ESP8266)
 -            ethd = -1;
 +        ethd = -1;
