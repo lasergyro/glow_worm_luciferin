@@ -10,14 +10,17 @@ Remotes:
 firmware we actually build and run, which means it can sit well behind
 `origin/master`.
 
-> `origin`'s SSH URL uses the `github-lunarlanding` host alias, whose
-> `IdentityFile` in `~/.ssh/config` points at a `.pub` file — so it cannot
-> authenticate. Until that is fixed, fetch upstream over HTTPS:
+> `git fetch origin` fails with `Could not resolve hostname
+> github-lunarlanding`. The repo-local `core.sshCommand` is
+> `ssh -i ~/.ssh/keys/msfa/id_rsa.pub -F /dev/null`, and `-F /dev/null` stops
+> ssh reading `~/.ssh/config` — where that host alias is defined. The agent and
+> the keys are fine. Override it for upstream fetches:
 >
 > ```bash
-> git fetch https://github.com/sblantipodi/glow_worm_luciferin.git \
->   master:refs/remotes/upstream-https/master
+> GIT_SSH_COMMAND=ssh git fetch origin
 > ```
+>
+> (`fork` is unaffected: its URL is a real `git@github.com` host.)
 
 ## Pull cadence
 
