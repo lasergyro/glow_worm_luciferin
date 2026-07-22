@@ -236,6 +236,15 @@ void setup() {
     ledManager.stateOn = true;
     effect = Globals::stringToEffect(ef);
     NetManager::setColor();
+  } else {
+    // The AP-state indicators near the top of setup() force stateOn = true so
+    // their green/blue/orange shows on the strip. Upstream never undoes that;
+    // it gets away with it because its reconnect path in loop() hard-sets
+    // stateOn = false. Ours restores the real state instead, so the flag has to
+    // be truthful by the time we get here — otherwise a device that rebooted
+    // mid-outage (manageDisconnections persists apState = 10) comes back ON
+    // when the user had it off. toggleStored is the persisted user state.
+    ledManager.stateOn = false;
   }
 #endif
 
