@@ -36,9 +36,11 @@ source ./_env.sh
 # attempt hang until TCP timeout, so arming alone can outlast the test and the
 # "no red" assertion would pass without ever exercising the branch.
 FAIL_BROKER_IP="${FAIL_BROKER_IP:-}"
-# manageDisconnections() engages its indicator at secondsBeforeReset = 180s,
-# and hits the second branch at 360s. Default past the first, short of the
-# second, which is where the red used to appear.
+# Since upstream 5.25.3, manageDisconnections() has a single indicator branch
+# at secondsBeforeReset = 180s (gated on apState == 0, so it fires once per
+# outage), and blanks the strip again at secondsBeforeReset * 3 = 540s. The
+# default sits past the first and short of the second — the window in which
+# upstream shows red.
 OUTAGE_SECS="${OUTAGE_SECS:-300}"
 
 DEVICE_IP="${IP:-}"
@@ -298,8 +300,18 @@ fi
 
 # -------------------------------------------------------------------- report
 step "Result"
-cp "$SERIAL_LOG" ./disconnect_test_serial.log 2>/dev/null && \
-  say "  serial log saved to ./disconnect_test_serial.log"
+# Redact before saving. Rewriting the config makes the device echo the whole of
+# setup.json back over serial, WiFi and MQTT passwords included, so a verbatim
+# copy would leave credentials sitting in the repo root of a public fork. The
+# file is gitignored too, but that is one `git add -f` away from failing.
+pixi run --frozen python - "$SERIAL_LOG" ./disconnect_test_serial.log <<'PY' 2>/dev/null \
+  && say "  serial log saved (credentials redacted) to ./disconnect_test_serial.log"
+import re, sys
+raw = open(sys.argv[1], "rb").read()
+for key in (b"qpass", b"mqttpass", b"wifipwd", b"OTApass"):
+    raw = re.sub(rb'("' + key + rb'":\s*)"[^"]*"', rb'\1"<redacted>"', raw)
+open(sys.argv[2], "wb").write(raw)
+PY
 if [[ "$FAILURES" -eq 0 ]]; then
   printf '%sALL CHECKS PASSED%s\n' "$GRN" "$RST"
   exit 0
