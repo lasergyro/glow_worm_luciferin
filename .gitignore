@@ -16,3 +16,6 @@ CMakeListsPrivate.txt
 # pixi environments
 .pixi/*
 !.pixi/config.toml
+
+# test artefact
+disconnect_test_serial.log

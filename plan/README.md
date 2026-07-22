@@ -20,6 +20,7 @@ gitignored files:
 | [setup.md](setup.md) | First-time bootstrap of a fresh clone |
 | [flashing.md](flashing.md) | USB and OTA flashing, and how to pick |
 | [ha-discovery.md](ha-discovery.md) | The HA auto-discovery + availability feature |
+| [testing.md](testing.md) | The disconnect regression test, and how to run it |
 | [patches.md](patches.md) | Editing the `arduino_bootstrapper` submodule |
 | [upstream.md](upstream.md) | Staying current with sblantipodi/glow_worm_luciferin |
 | [troubleshooting.md](troubleshooting.md) | Known problems, including the OTA failure |
